@@ -1,0 +1,293 @@
+import { useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import apiClient from "@/lib/axios";
+import { useMemo, useState, useEffect } from "react";
+import type { Board, List, Task } from "@/types";
+import { CreateListForm } from "../lists/CreateListForm";
+import { ListComponent } from "../lists/ListComponent";
+import { TaskDetailModal } from "../tasks/TaskDetailModal";
+import { BoardDetailLoading } from "./BoardDetailLoading"; // <-- Import component loading
+import {
+  DndContext,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  closestCorners,
+} from "@dnd-kit/core";
+import type { DragEndEvent } from "@dnd-kit/core";
+import arrayMove from "array-move";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { toast } from "sonner";
+
+// =================================================================
+// CÁC HÀM FETCH DỮ LIỆU
+// =================================================================
+
+const fetchBoardDetails = async (boardId: string): Promise<Board> => {
+  const response = await apiClient.get(`/boards/${boardId}`);
+  return response.data.data;
+};
+
+const fetchBoardLists = async (boardId: string): Promise<List[]> => {
+  const response = await apiClient.get(`/boards/${boardId}/lists`);
+  return response.data.data;
+};
+
+const fetchBoardTasks = async (boardId: string): Promise<Task[]> => {
+  const response = await apiClient.get(`/boards/${boardId}/tasks`);
+  return response.data.data;
+};
+
+// =================================================================
+// COMPONENT CHÍNH
+// =================================================================
+
+export function BoardDetailPage() {
+  const { boardId } = useParams<{ boardId: string }>();
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 5,
+      },
+    })
+  );
+  const queryClient = useQueryClient();
+
+  const { data: board, isLoading: isLoadingBoard } = useQuery({
+    queryKey: ["board", boardId],
+    queryFn: () => fetchBoardDetails(boardId!),
+    enabled: !!boardId,
+  });
+
+  // State cho Lists
+  const { data: fetchedLists, isLoading: isLoadingLists } = useQuery({
+    queryKey: ["lists", boardId],
+    queryFn: () => fetchBoardLists(boardId!),
+    enabled: !!boardId,
+  });
+  const [lists, setLists] = useState<List[]>([]);
+  useEffect(() => {
+    if (fetchedLists) {
+      setLists(fetchedLists);
+    }
+  }, [fetchedLists]);
+
+  // State cho Tasks
+  const { data: fetchedTasks, isLoading: isLoadingTasks } = useQuery({
+    queryKey: ["tasks", boardId],
+    queryFn: () => fetchBoardTasks(boardId!),
+    enabled: !!boardId,
+  });
+  const [tasks, setTasks] = useState<Task[]>([]);
+  useEffect(() => {
+    if (fetchedTasks) {
+      setTasks(fetchedTasks);
+    }
+  }, [fetchedTasks]);
+
+  // Mutation để cập nhật thứ tự Tasks
+  const reorderTasksMutation = useMutation({
+    mutationFn: (
+      reorderedTasks: { _id: string; order: number; listId: string }[]
+    ) => {
+      return apiClient.patch("/tasks/reorder", { tasks: reorderedTasks });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["tasks", boardId] });
+    },
+    onError: (error) => {
+      console.error("Lỗi khi cập nhật thứ tự task:", error);
+      if (fetchedTasks) setTasks(fetchedTasks);
+    },
+  });
+
+  // Mutation để cập nhật thứ tự Lists
+  const reorderListsMutation = useMutation({
+    mutationFn: (reorderedLists: { _id: string; order: number }[]) => {
+      return apiClient.patch("/lists/reorder", { lists: reorderedLists });
+    },
+    onSuccess: () => {
+      toast.success("Đã cập nhật thứ tự cột");
+      queryClient.invalidateQueries({ queryKey: ["lists", boardId] });
+    },
+    onError: () => {
+      toast.error("Lỗi khi sắp xếp cột");
+      if (fetchedLists) setLists(fetchedLists);
+    },
+  });
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+
+    const activeId = active.id as string;
+    const overId = over.id as string;
+
+    const activeType = active.data.current?.type;
+
+    if (activeType === "List") {
+      setLists((currentLists) => {
+        const oldIndex = currentLists.findIndex((l) => l._id === activeId);
+        const newIndex = currentLists.findIndex((l) => l._id === overId);
+        if (oldIndex === -1 || newIndex === -1) return currentLists;
+
+        const newLists = arrayMove(currentLists, oldIndex, newIndex);
+
+        const listsToUpdate = newLists.map((list, index) => ({
+          _id: list._id,
+          order: index + 1,
+        }));
+
+        reorderListsMutation.mutate(listsToUpdate);
+        return newLists;
+      });
+    }
+
+    if (activeType === "Task") {
+      setTasks((currentTasks) => {
+        const activeTask = currentTasks.find((t) => t._id === activeId);
+        if (!activeTask) return currentTasks;
+
+        let overListId: string | undefined;
+        const overType = over.data.current?.type;
+        if (overType === "List") {
+          overListId = over.id as string;
+        } else if (overType === "Task") {
+          overListId = over.data.current?.task?.listId;
+        }
+        if (!overListId) return currentTasks;
+
+        const activeListId = activeTask.listId;
+        let newTasks = [...currentTasks];
+        const activeIndex = newTasks.findIndex((t) => t._id === activeId);
+
+        if (activeListId === overListId) {
+          const overIndex = newTasks.findIndex((t) => t._id === overId);
+          if (overIndex === -1) return currentTasks;
+          newTasks = arrayMove(newTasks, activeIndex, overIndex);
+        } else {
+          newTasks[activeIndex] = {
+            ...newTasks[activeIndex],
+            listId: overListId,
+          };
+          // Cần cập nhật lại vị trí trong mảng sau khi đổi list
+          const overIndex =
+            overType === "Task"
+              ? newTasks.findIndex((t) => t._id === overId)
+              : newTasks.length - 1;
+          newTasks = arrayMove(newTasks, activeIndex, overIndex);
+        }
+
+        const affectedListIds = new Set([activeListId, overListId]);
+        type TaskUpdatePayload = { _id: string; order: number; listId: string };
+        const tasksToUpdate: TaskUpdatePayload[] = [];
+
+        affectedListIds.forEach((listId) => {
+          const tasksInList = newTasks.filter((task) => task.listId === listId);
+          tasksInList.forEach((task, index) => {
+            const newOrder = index + 1;
+            const originalTask = fetchedTasks?.find((t) => t._id === task._id);
+            const taskInNewTasks = newTasks.find((t) => t._id === task._id);
+
+            if (
+              taskInNewTasks &&
+              (taskInNewTasks.order !== newOrder ||
+                taskInNewTasks.listId !== originalTask?.listId)
+            ) {
+              taskInNewTasks.order = newOrder;
+              tasksToUpdate.push({
+                _id: task._id,
+                order: newOrder,
+                listId: task.listId,
+              });
+            }
+          });
+        });
+
+        if (tasksToUpdate.length > 0) {
+          reorderTasksMutation.mutate(tasksToUpdate);
+        }
+
+        return newTasks;
+      });
+    }
+  };
+
+  const tasksByList = useMemo(() => {
+    const groupedTasks = new Map<string, Task[]>();
+    if (!tasks) return groupedTasks;
+
+    for (const task of tasks) {
+      if (!groupedTasks.has(task.listId)) {
+        groupedTasks.set(task.listId, []);
+      }
+      groupedTasks.get(task.listId)!.push(task);
+    }
+
+    for (const listTasks of groupedTasks.values()) {
+      listTasks.sort((a, b) => a.order - b.order);
+    }
+
+    return groupedTasks;
+  }, [tasks]);
+
+  // Cập nhật lại điều kiện loading
+  if (isLoadingBoard || isLoadingLists || isLoadingTasks) {
+    return <BoardDetailLoading />;
+  }
+
+  if (!boardId) {
+    return <div className="p-8">Board ID không hợp lệ.</div>;
+  }
+
+  return (
+    <DndContext
+      sensors={sensors}
+      onDragEnd={handleDragEnd}
+      collisionDetection={closestCorners}
+    >
+      <div className="p-8 h-full flex flex-col">
+        <h1 className="text-3xl font-bold mb-6 flex-shrink-0">{board?.name}</h1>
+
+        <div className="flex items-start gap-4 flex-grow overflow-x-auto pb-4">
+          <SortableContext
+            items={lists.map((l) => l._id)}
+            strategy={horizontalListSortingStrategy}
+          >
+            {lists.map((list) => (
+              <ListComponent
+                key={list._id}
+                list={list}
+                tasks={tasksByList.get(list._id) || []}
+                boardId={boardId}
+                onTaskClick={setSelectedTaskId}
+              />
+            ))}
+          </SortableContext>
+
+          {boardId && (
+            <div className="w-72 flex-shrink-0">
+              <CreateListForm boardId={boardId} />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {selectedTaskId && (
+        <TaskDetailModal
+          taskId={selectedTaskId}
+          isOpen={!!selectedTaskId}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) {
+              setSelectedTaskId(null);
+            }
+          }}
+        />
+      )}
+    </DndContext>
+  );
+}
