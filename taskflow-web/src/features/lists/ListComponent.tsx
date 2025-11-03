@@ -1,4 +1,4 @@
-import type { List, Task } from "@/types";
+import type { List, Task, Member } from "@/types";
 import { TaskCard } from "../tasks/TaskCard";
 import { CreateTaskForm } from "../tasks/CreateTaskForm";
 import {
@@ -10,7 +10,7 @@ import { useDroppable } from "@dnd-kit/core";
 import { useState, useRef, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/axios";
-import { CSS } from "@dnd-kit/utilities"; // <-- SỬA LỖI 1: IMPORT CSS BỊ THIẾU
+import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
 
 import { MoreHorizontal } from "lucide-react";
@@ -37,6 +37,7 @@ interface ListComponentProps {
   list: List;
   tasks: Task[];
   boardId: string;
+  members: Member[];
   onTaskClick: (taskId: string) => void;
 }
 
@@ -44,6 +45,7 @@ export function ListComponent({
   list,
   tasks,
   boardId,
+  members,
   onTaskClick,
 }: ListComponentProps) {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -80,7 +82,6 @@ export function ListComponent({
     setSortableRef(node);
   };
 
-  // --- SỬA LỖI 2: THÊM LẠI CÁC MUTATION BỊ THIẾU ---
   const deleteListMutation = useMutation({
     mutationFn: () => apiClient.delete(`/boards/${boardId}/lists/${list._id}`),
     onSuccess: () => {
@@ -114,7 +115,6 @@ export function ListComponent({
     }
   }, [isEditingTitle]);
 
-  // --- SỬA LỖI 3: THÊM LẠI HÀM HANDLER BỊ THIẾU ---
   const handleTitleSubmit = () => {
     if (listName.trim() === "" || listName === list.name) {
       setIsEditingTitle(false);
@@ -127,18 +127,20 @@ export function ListComponent({
 
   return (
     <>
+      {/* Div cha của Cột (List) */}
       <div
         ref={setNodeRef}
         style={style}
         {...attributes}
-        className="bg-gray-100 dark:bg-slate-800 p-2 rounded-lg w-72 flex-shrink-0"
+        className="bg-black/20 dark:bg-black/30 backdrop-blur-sm p-2 rounded-lg w-72 flex-shrink-0"
       >
+        {/* Tiêu đề cột và Menu Dropdown */}
         <div className="flex justify-between items-center p-2">
           {!isEditingTitle ? (
             <h2
-              className="font-bold cursor-pointer flex-1 break-words"
+              className="font-bold cursor-pointer flex-1 break-words text-white"
               onClick={() => setIsEditingTitle(true)}
-              {...listeners} // Chỉ lắng nghe kéo-thả trên tiêu đề
+              {...listeners}
             >
               {list.name}
             </h2>
@@ -161,7 +163,11 @@ export function ListComponent({
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-6 w-6">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6 text-white"
+              >
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -179,6 +185,7 @@ export function ListComponent({
           </DropdownMenu>
         </div>
 
+        {/* Vùng chứa các Task (có thể kéo-thả) */}
         <SortableContext
           items={tasks.map((t) => t._id)}
           strategy={verticalListSortingStrategy}
@@ -190,15 +197,19 @@ export function ListComponent({
                 task={task}
                 onClick={() => onTaskClick(task._id)}
                 boardId={boardId}
+                members={members}
               />
             ))}
           </div>
         </SortableContext>
+
+        {/* Form tạo Task mới */}
         <div className="mt-2">
           <CreateTaskForm listId={list._id} boardId={boardId} />
         </div>
       </div>
 
+      {/* Hộp thoại xác nhận Xóa Cột */}
       <AlertDialog
         open={isDeleteDialogOpen}
         onOpenChange={setIsDeleteDialogOpen}

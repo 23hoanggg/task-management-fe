@@ -2,11 +2,14 @@ import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/axios";
 import { useMemo, useState, useEffect } from "react";
-import type { Board, List, Task } from "@/types";
+import type { Board, List, Task, Member } from "@/types"; // Dùng `import type`
 import { CreateListForm } from "../lists/CreateListForm";
 import { ListComponent } from "../lists/ListComponent";
 import { TaskDetailModal } from "../tasks/TaskDetailModal";
-import { BoardDetailLoading } from "./BoardDetailLoading"; // <-- Import component loading
+import { BoardDetailLoading } from "./BoardDetailLoading";
+import { InviteMemberForm } from "./InviteMemberForm";
+
+// Dnd-kit
 import {
   DndContext,
   PointerSensor,
@@ -14,13 +17,23 @@ import {
   useSensors,
   closestCorners,
 } from "@dnd-kit/core";
-import type { DragEndEvent } from "@dnd-kit/core";
+import type { DragEndEvent } from "@dnd-kit/core"; // Dùng `import type`
 import arrayMove from "array-move";
 import {
   SortableContext,
   horizontalListSortingStrategy,
 } from "@dnd-kit/sortable";
+
+// UI Components
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 // =================================================================
 // CÁC HÀM FETCH DỮ LIỆU
@@ -41,6 +54,11 @@ const fetchBoardTasks = async (boardId: string): Promise<Task[]> => {
   return response.data.data;
 };
 
+const fetchBoardMembers = async (boardId: string): Promise<Member[]> => {
+  const response = await apiClient.get(`/boards/${boardId}/members`);
+  return response.data.data;
+};
+
 // =================================================================
 // COMPONENT CHÍNH
 // =================================================================
@@ -48,18 +66,27 @@ const fetchBoardTasks = async (boardId: string): Promise<Task[]> => {
 export function BoardDetailPage() {
   const { boardId } = useParams<{ boardId: string }>();
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [isInviteOpen, setIsInviteOpen] = useState(false);
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
-        distance: 5,
+        distance: 5, // Yêu cầu di chuột 5px để phân biệt click và kéo
       },
     })
   );
   const queryClient = useQueryClient();
 
+  // Query: Lấy chi tiết Board
   const { data: board, isLoading: isLoadingBoard } = useQuery({
     queryKey: ["board", boardId],
     queryFn: () => fetchBoardDetails(boardId!),
+    enabled: !!boardId,
+  });
+
+  // Query: Lấy thành viên
+  const { data: members, isLoading: isLoadingMembers } = useQuery({
+    queryKey: ["members", boardId],
+    queryFn: () => fetchBoardMembers(boardId!),
     enabled: !!boardId,
   });
 
@@ -72,7 +99,7 @@ export function BoardDetailPage() {
   const [lists, setLists] = useState<List[]>([]);
   useEffect(() => {
     if (fetchedLists) {
-      setLists(fetchedLists);
+      setLists(fetchedLists.sort((a, b) => a.order - b.order));
     }
   }, [fetchedLists]);
 
@@ -89,7 +116,7 @@ export function BoardDetailPage() {
     }
   }, [fetchedTasks]);
 
-  // Mutation để cập nhật thứ tự Tasks
+  // Mutation: Cập nhật thứ tự Tasks
   const reorderTasksMutation = useMutation({
     mutationFn: (
       reorderedTasks: { _id: string; order: number; listId: string }[]
@@ -105,7 +132,7 @@ export function BoardDetailPage() {
     },
   });
 
-  // Mutation để cập nhật thứ tự Lists
+  // Mutation: Cập nhật thứ tự Lists
   const reorderListsMutation = useMutation({
     mutationFn: (reorderedLists: { _id: string; order: number }[]) => {
       return apiClient.patch("/lists/reorder", { lists: reorderedLists });
@@ -120,15 +147,16 @@ export function BoardDetailPage() {
     },
   });
 
+  // Xử lý sự kiện Kéo-Thả
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
 
     const activeId = active.id as string;
     const overId = over.id as string;
-
     const activeType = active.data.current?.type;
 
+    // --- XỬ LÝ KÉO THẢ CỘT (LIST) ---
     if (activeType === "List") {
       setLists((currentLists) => {
         const oldIndex = currentLists.findIndex((l) => l._id === activeId);
@@ -136,7 +164,6 @@ export function BoardDetailPage() {
         if (oldIndex === -1 || newIndex === -1) return currentLists;
 
         const newLists = arrayMove(currentLists, oldIndex, newIndex);
-
         const listsToUpdate = newLists.map((list, index) => ({
           _id: list._id,
           order: index + 1,
@@ -147,6 +174,7 @@ export function BoardDetailPage() {
       });
     }
 
+    // --- XỬ LÝ KÉO THẢ TASK ---
     if (activeType === "Task") {
       setTasks((currentTasks) => {
         const activeTask = currentTasks.find((t) => t._id === activeId);
@@ -174,7 +202,6 @@ export function BoardDetailPage() {
             ...newTasks[activeIndex],
             listId: overListId,
           };
-          // Cần cập nhật lại vị trí trong mảng sau khi đổi list
           const overIndex =
             overType === "Task"
               ? newTasks.findIndex((t) => t._id === overId)
@@ -208,15 +235,24 @@ export function BoardDetailPage() {
           });
         });
 
+        const movedTask = tasksToUpdate.find((t) => t._id === activeId);
+        if (!movedTask && activeListId !== overListId) {
+          tasksToUpdate.push({
+            _id: activeTask._id,
+            order: activeTask.order,
+            listId: overListId,
+          });
+        }
+
         if (tasksToUpdate.length > 0) {
           reorderTasksMutation.mutate(tasksToUpdate);
         }
-
         return newTasks;
       });
     }
   };
 
+  // Nhóm các tasks vào các cột
   const tasksByList = useMemo(() => {
     const groupedTasks = new Map<string, Task[]>();
     if (!tasks) return groupedTasks;
@@ -235,8 +271,8 @@ export function BoardDetailPage() {
     return groupedTasks;
   }, [tasks]);
 
-  // Cập nhật lại điều kiện loading
-  if (isLoadingBoard || isLoadingLists || isLoadingTasks) {
+  // Xử lý trạng thái Loading
+  if (isLoadingBoard || isLoadingLists || isLoadingTasks || isLoadingMembers) {
     return <BoardDetailLoading />;
   }
 
@@ -244,15 +280,44 @@ export function BoardDetailPage() {
     return <div className="p-8">Board ID không hợp lệ.</div>;
   }
 
+  // Giao diện chính
   return (
     <DndContext
       sensors={sensors}
       onDragEnd={handleDragEnd}
       collisionDetection={closestCorners}
     >
-      <div className="p-8 h-full flex flex-col">
-        <h1 className="text-3xl font-bold mb-6 flex-shrink-0">{board?.name}</h1>
+      <div
+        className="p-8 h-full flex flex-col bg-cover bg-center"
+        style={{
+          backgroundImage:
+            "url('https://images.unsplash.com/photo-1519681393784-d120267933ba?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=1740&q=80')",
+        }}
+      >
+        {/* Header của Board */}
+        <div className="flex items-center justify-between mb-6 flex-shrink-0">
+          <h1 className="text-3xl font-bold text-white p-2 rounded-lg bg-black/20 backdrop-blur-sm">
+            {board?.name}
+          </h1>
 
+          <Dialog open={isInviteOpen} onOpenChange={setIsInviteOpen}>
+            <DialogTrigger asChild>
+              <Button>Mời thành viên</Button>
+            </DialogTrigger>
+            {/* --- SỬA ĐỔI Ở ĐÂY --- */}
+            <DialogContent className="sm:max-w-[425px] bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm">
+              <DialogHeader>
+                <DialogTitle>Mời thành viên vào board</DialogTitle>
+              </DialogHeader>
+              <InviteMemberForm
+                boardId={boardId}
+                onSuccess={() => setIsInviteOpen(false)}
+              />
+            </DialogContent>
+          </Dialog>
+        </div>
+
+        {/* Vùng chứa các cột (list) */}
         <div className="flex items-start gap-4 flex-grow overflow-x-auto pb-4">
           <SortableContext
             items={lists.map((l) => l._id)}
@@ -265,6 +330,7 @@ export function BoardDetailPage() {
                 tasks={tasksByList.get(list._id) || []}
                 boardId={boardId}
                 onTaskClick={setSelectedTaskId}
+                members={members || []}
               />
             ))}
           </SortableContext>
@@ -277,6 +343,7 @@ export function BoardDetailPage() {
         </div>
       </div>
 
+      {/* Modal chi tiết Task (render bên ngoài) */}
       {selectedTaskId && (
         <TaskDetailModal
           taskId={selectedTaskId}

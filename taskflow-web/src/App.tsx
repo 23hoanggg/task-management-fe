@@ -6,8 +6,8 @@ import { RegisterPage } from "./features/auth/RegisterPage";
 import { DashboardPage } from "./features/dashboard/DashBoardPage";
 import { ProtectedRoute } from "./features/auth/ProtectedRoute";
 import { BoardDetailPage } from "./features/boards/BoardDetailPage";
+import { MainLayout } from "./components/layout/MainLayout"; // <-- 1. IMPORT
 
-// Định nghĩa các route cho ứng dụng
 const router = createBrowserRouter([
   {
     path: "/login",
@@ -17,23 +17,23 @@ const router = createBrowserRouter([
     path: "/register",
     element: <RegisterPage />,
   },
+  // --- 2. CẤU TRÚC LẠI ROUTE ĐƯỢC BẢO VỆ ---
   {
-    path: "/",
     element: (
       <ProtectedRoute>
-        {" "}
-        {/* <-- BỌC LẠI */}
-        <DashboardPage />
+        <MainLayout /> {/* Layout này sẽ bọc tất cả các trang con */}
       </ProtectedRoute>
     ),
-  },
-  {
-    path: "/boards/:boardId", // :boardId là một tham số động
-    element: (
-      <ProtectedRoute>
-        <BoardDetailPage />
-      </ProtectedRoute>
-    ),
+    children: [
+      {
+        path: "/",
+        element: <DashboardPage />,
+      },
+      {
+        path: "/boards/:boardId",
+        element: <BoardDetailPage />,
+      },
+    ],
   },
 ]);
 

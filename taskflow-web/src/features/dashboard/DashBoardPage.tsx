@@ -42,7 +42,8 @@ export function DashboardPage() {
   }
 
   return (
-    <div className="p-8">
+    // --- SỬA ĐỔI Ở ĐÂY ---
+    <div className="p-8 bg-gray-50 dark:bg-gray-950 min-h-full">
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-3xl font-bold">Các board của bạn</h1>
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
@@ -58,7 +59,6 @@ export function DashboardPage() {
         </Dialog>
       </div>
 
-      {/* --- 2. SỬ DỤNG BOARDCARD --- */}
       {boards && boards.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {boards.map((board) => (

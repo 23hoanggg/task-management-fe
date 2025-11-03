@@ -46,9 +46,11 @@ export function CreateListForm({ boardId }: { boardId: string }) {
 
   return (
     <Form {...form}>
+      {/* --- SỬA ĐỔI Ở ĐÂY --- */}
       <form
         onSubmit={form.handleSubmit(onSubmit)}
-        className="space-y-2 p-2 bg-gray-200 dark:bg-slate-700 rounded-lg"
+        // Thêm style nền mờ, bo tròn
+        className="space-y-2 p-2 bg-black/20 dark:bg-black/30 backdrop-blur-sm rounded-lg"
       >
         <FormField
           control={form.control}
@@ -59,7 +61,7 @@ export function CreateListForm({ boardId }: { boardId: string }) {
                 <Input
                   placeholder="Nhập tên cột..."
                   {...field}
-                  className="text-sm"
+                  className="text-sm bg-white/90 dark:bg-slate-900/90 focus-visible:ring-blue-500 focus-visible:ring-offset-0"
                 />
               </FormControl>
               <FormMessage />

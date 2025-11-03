@@ -59,17 +59,17 @@ export function CreateTaskForm({ listId, boardId }: CreateTaskFormProps) {
           render={({ field }) => (
             <FormItem>
               <FormControl>
+                {/* --- SỬA ĐỔI Ở ĐÂY --- */}
                 <Input
                   placeholder="+ Add a card"
                   {...field}
-                  className="text-sm"
+                  className="text-sm bg-white/90 dark:bg-slate-900/90 focus-visible:ring-blue-500 focus-visible:ring-offset-0"
                 />
               </FormControl>
               <FormMessage />
             </FormItem>
           )}
         />
-        <p className="text-xs text-red-500 p-2">Debug: Form should be here</p>
         <Button
           type="submit"
           size="sm"

@@ -33,4 +33,12 @@ export interface Task {
   listId: string;
   order: number;
   description?: string;
+  boardId: string; // <-- THÊM DÒNG NÀY
+  assigneeId?: string; // <-- THÊM DÒNG NÀY
+}
+
+// --- THÊM INTERFACE NÀY VÀO ---
+export interface Member {
+  _id: string;
+  fullName: string;
 }
